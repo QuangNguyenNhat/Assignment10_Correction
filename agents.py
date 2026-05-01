@@ -1,0 +1,55 @@
+import numpy as np
+
+class TileCodedAgent:
+    """Linear Q-learning with tile coding over (x, y)."""
+    def __init__(self, n_tilings=8, tiles_per_dim=4, n_actions=4,
+                 alpha=0.05, gamma=0.99):
+        self.n_tilings = n_tilings
+        self.tiles_per_dim = tiles_per_dim
+        self.n_actions = n_actions
+        self.alpha = alpha / n_tilings
+        self.gamma = gamma
+        # Extra tile per dim for offset tilings (boundary handling)
+        self.ext = tiles_per_dim + 1
+        self.tiles_per_tiling = self.ext ** 2
+        self.n_features = n_tilings * self.tiles_per_tiling
+        self.W = np.zeros((n_actions, self.n_features))
+        self.tile_width = 4.0 / tiles_per_dim
+        self.offsets = np.array([
+            [k * self.tile_width / n_tilings,
+             k * self.tile_width / n_tilings]
+            for k in range(n_tilings)
+        ])
+
+    def get_features(self, state):
+        """Binary feature vector from tile coding of (x, y)."""
+        phi = np.zeros(self.n_features)
+        x, y = state[0], state[1]
+        for k in range(self.n_tilings):
+            sx = x + self.offsets[k, 0]
+            sy = y + self.offsets[k, 1]
+            bx = int(sx / self.tile_width)
+            by = int(sy / self.tile_width)
+            bx = max(0, min(bx, self.ext - 1))
+            by = max(0, min(by, self.ext - 1))
+            idx = k * self.tiles_per_tiling + bx * self.ext + by
+            phi[idx] = 1.0
+        return phi
+
+    def q_values(self, state):
+        phi = self.get_features(state)
+        return self.W @ phi
+
+    def select_action(self, state, epsilon):
+        if np.random.random() < epsilon:
+            return np.random.randint(self.n_actions)
+        return int(np.argmax(self.q_values(state)))
+
+    def update(self, state, action, reward, next_state, done):
+        phi = self.get_features(state)
+        q_sa = self.W[action] @ phi
+        if done:
+            target = reward
+        else:
+            target = reward + self.gamma * np.max(self.q_values(next_state))
+        self.W[action] += self.alpha * (target - q_sa) * phi
